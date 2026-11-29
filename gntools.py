@@ -210,19 +210,19 @@ def main() -> None:
     try:
         while True:
             cwd = Path.cwd()
-            print("\n" + "=" * 54)
+            print("\n" + "=" * 53)
             print(f"  gntools  [{plat_name}]")
             print(f"  Dir: {cwd}")
-            print("=" * 54)
+            print("=" * 53)
             print("  1. Shortcuts (Documents, Downloads, Git, ...)")
             print("  2. Enter subfolder")
             print("  3. Go up one level (cd ..)")
-            print("-" * 54)
+            print("-" * 53)
             print("  4. Download Video (yt-dlp)")
             print("  5. Convert Video (ffmpeg)")
             print("  6. Export Code (code_export.md)")
             print("  7. Git Helper (GitHub / Git)")
-            print("-" * 54)
+            print("-" * 53)
             print("  0. Exit")
 
             choice = input("\nChoose an option: ").strip()
