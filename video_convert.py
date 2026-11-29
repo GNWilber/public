@@ -382,7 +382,29 @@ def action_optimal_movie(
         return
 
     print("\nDetecting optimal encoder for this device...")
-    encoder = profile.detect_encoder(is_10bit=is_10bit or is_hdr)
+    encoder = profile.detect_encoder(is_10bit=True)
+
+    print("\nSelect compression speed vs efficiency:")
+    if encoder.get("is_hw"):
+        print(f"  1. Fast GPU  — {encoder['label']} (best for long movies, finishes in minutes)")
+        print("  2. Best Size — CPU x265 10-bit slow (smallest file & best film grain, slower — great for short clips)")
+    else:
+        print(f"  1. Balanced  — {encoder['label']} (good speed & quality)")
+        print("  2. Best Size — CPU x265 10-bit slow (smallest file & best film grain, slower — great for short clips)")
+    print("  0. Cancel")
+
+    mode_choice = input("\nSelect mode [1]: ").strip()
+    if mode_choice == "0":
+        return
+    if mode_choice == "2":
+        quality_mode = "best"
+        active_label = "CPU x265 10-bit (slow - max compression)"
+    elif mode_choice in ("", "1"):
+        quality_mode = "fast"
+        active_label = encoder["label"]
+    else:
+        print("Invalid choice.")
+        return
 
     out_ext = output_path.suffix.lower()
     prefix_args, video_args = profile.build_optimal_movie_args(
@@ -393,14 +415,15 @@ def action_optimal_movie(
         is_10bit=is_10bit,
         is_hdr=is_hdr,
         out_ext=out_ext,
+        quality_mode=quality_mode,
     )
     audio_args = build_audio_args(audio_streams, out_ext)
 
-    print(f"\nEncoder:     {encoder['label']}")
+    print(f"\nEncoder:     {active_label}")
     print(f"Source:      {width}x{height} @ {fps:.2f} fps ({'10-bit' if is_10bit else '8-bit'}{', HDR' if is_hdr else ''})")
     print(f"Container:   {out_ext.lstrip('.').upper()} ({'keeps all audio & subtitles' if out_ext == '.mkv' else 'keeps audio'})")
     print(f"Output file: {output_path.name}")
-    if plat == "linux" and encoder["name"] == "libx265":
+    if plat == "linux" and not encoder.get("is_hw"):
         print("Tip: On Fedora with Intel iGPU, install RPM Fusion ffmpeg + intel-media-driver to enable hardware VA-API.")
 
     confirm = input("\nStart encoding? (Y/n): ").strip().lower()

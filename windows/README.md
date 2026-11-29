@@ -48,9 +48,16 @@ winget install yt-dlp.yt-dlp
    gntools
    ```
 
-## Optimal Movie Compression Ladder (`video_profile.py`)
+## Optimal Movie Compression (`video_profile.py`)
 
-When running **Convert Video -> 3. Optimal movie compression** on Windows with `hevc_nvenc`, `video_profile.py` detects resolution, frame rate, bit depth, and HDR automatically and applies:
+When running **Convert Video -> 3. Optimal movie compression**, you can choose between:
+
+1. **Fast GPU (`hevc_nvenc` 10-bit Main10)** — finishes full 4K movies in minutes on RTX 3060 Ti.
+2. **Best Size CPU (`libx265` 10-bit Main10, `-preset slow`, `crf 19–20`, `aq-mode=3`)** — 20–35% smaller files and sharper analog film-grain preservation; ideal for short clips or archival encodes when speed isn't critical.
+
+Both modes always encode in **10-bit HEVC (`main10`)** (even for 8-bit SDR sources) to prevent dark-scene banding on TVs/projectors and improve compression efficiency. All audio tracks are copied untouched, and `.mkv` files preserve all embedded subtitles and chapters.
+
+### GPU `hevc_nvenc` Quality Ladder
 
 | Resolution | <= 35 fps | > 35 fps | CQ |
 |---|---|---|---|
@@ -59,4 +66,4 @@ When running **Convert Video -> 3. Optimal movie compression** on Windows with `
 | <= 1440p | maxrate 22M / bufsize 44M | maxrate 32M / bufsize 64M | 20 |
 | 4K+ | maxrate 50M / bufsize 100M | maxrate 65M / bufsize 130M | 19 |
 
-All tiers use `-preset p7 -tune hq -rc vbr -b:v 0 -multipass fullres -spatial-aq 1 -aq-strength 8 -temporal-aq 1 -rc-lookahead 32 -bf 4 -b_ref_mode middle`, preserve 10-bit/HDR when present (`main10` + `p010le`), copy all audio tracks untouched, and preserve embedded subtitles when the source is `.mkv`.
+All GPU tiers use `-preset p7 -tune hq -profile:v main10 -pix_fmt p010le -rc vbr -qmin 14 -qmax 28 -b:v 0 -multipass fullres -spatial-aq 1 -aq-strength 8 -temporal-aq 1 -rc-lookahead 32 -bf 4 -b_ref_mode middle`.

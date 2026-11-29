@@ -4,13 +4,12 @@ Configuration, installer, and mobile-tuned video encoding profile for **Samsung 
 
 ## Storage Path Convention
 
-On Android, internal storage `Documents` lives at `/storage/emulated/0/Documents` (mapped by Termux to `~/storage/documents`).
-
-During installation, `android/install.sh` creates a symlink:
+On Android, internal storage `Documents` lives at `/storage/emulated/0/Documents`, mapped by Termux to **`~/storage/shared/Documents`**. The repository lives at:
 ```text
-~/Documents -> ~/storage/documents
+~/storage/shared/Documents/Git/public
 ```
-This keeps the repository path **`~/Documents/Git/public`** identical across Windows, Linux, and Android.
+
+During installation, `android/install.sh` also creates a convenience symlink `~/Documents -> ~/storage/shared/Documents` so `~/Documents/Git/public` works as well.
 
 ## Contents
 
@@ -28,13 +27,13 @@ This keeps the repository path **`~/Documents/Git/public`** identical across Win
    ```
 2. Clone the repository into Android's `Documents/Git/public` folder:
    ```bash
-   mkdir -p ~/storage/documents/Git
-   cd ~/storage/documents/Git
+   mkdir -p ~/storage/shared/Documents/Git
+   cd ~/storage/shared/Documents/Git
    git clone <your-repo-url> public
    ```
 3. Run the Android installer:
    ```bash
-   bash ~/storage/documents/Git/public/android/install.sh
+   bash ~/storage/shared/Documents/Git/public/android/install.sh
    ```
 4. Reload Termux (or run `source ~/.bashrc`) and start `gntools`:
    ```bash

@@ -2,9 +2,11 @@
 """
 windows/video_profile.py - Video encoding profile for Windows 11.
 Target hardware: NVIDIA RTX 3060 Ti (Ampere, 7th-gen NVENC).
-  - Supports hardware H.265/HEVC encoding (8-bit and 10-bit via hevc_nvenc).
+  - Supports hardware H.265/HEVC encoding (8-bit and 10-bit Main10 via hevc_nvenc).
   - Does NOT have hardware AV1 encoding (AV1 decode only).
   - Automatically falls back to CPU libx265 if NVENC is unavailable.
+  - Always encodes Optimal Movie outputs in 10-bit HEVC (Main10) for better
+    compression efficiency and zero dark-scene banding even on 8-bit SDR sources.
 """
 
 from __future__ import annotations
@@ -40,19 +42,21 @@ def detect_encoder(is_10bit: bool = False) -> dict:
     if _probe_nvenc():
         return {
             "name": "hevc_nvenc",
-            "label": "NVIDIA NVENC HEVC (RTX GPU)",
+            "label": "NVIDIA NVENC HEVC 10-bit (RTX GPU)",
+            "is_hw": True,
             "device": None,
         }
     return {
         "name": "libx265",
-        "label": "CPU x265 (Software fallback - NVENC unavailable)",
+        "label": "CPU x265 10-bit (Software fallback - NVENC unavailable)",
+        "is_hw": False,
         "device": None,
     }
 
 
 def _nvenc_tier(height: int, fps: float) -> tuple[int, int]:
     """
-    Proven RTX 3060 Ti hevc_nvenc quality ladder for visually transparent movie compression.
+    RTX 3060 Ti hevc_nvenc quality ladder for visually transparent movie compression.
     Returns (cq, maxrate_mbps).
     """
     high_fps = fps > 35.0
@@ -73,19 +77,29 @@ def build_optimal_movie_args(
     is_10bit: bool,
     is_hdr: bool,
     out_ext: str,
+    quality_mode: str = "fast",
 ) -> tuple[list[str], list[str]]:
-    """Build FFmpeg args for visually transparent movie compression."""
-    use_10bit = is_10bit or is_hdr
+    """
+    Build FFmpeg args for visually transparent movie compression.
+    quality_mode:
+      - 'fast': Hardware NVENC 10-bit (minutes, great quality)
+      - 'best': Software CPU libx265 10-bit slow (smallest file, best film grain retention)
+    """
+    use_cpu_best = quality_mode == "best" or encoder["name"] != "hevc_nvenc"
 
-    if encoder["name"] == "hevc_nvenc":
+    if not use_cpu_best:
         cq, maxrate = _nvenc_tier(height, fps)
         bufsize = maxrate * 2
         args = [
             "-c:v", "hevc_nvenc",
             "-preset", "p7",
             "-tune", "hq",
+            "-profile:v", "main10",
+            "-pix_fmt", "p010le",
             "-rc", "vbr",
             "-cq", str(cq),
+            "-qmin", "14",
+            "-qmax", "28",
             "-b:v", "0",
             "-maxrate", f"{maxrate}M",
             "-bufsize", f"{bufsize}M",
@@ -97,18 +111,17 @@ def build_optimal_movie_args(
             "-bf", "4",
             "-b_ref_mode", "middle",
         ]
-        if use_10bit:
-            args += ["-profile:v", "main10", "-pix_fmt", "p010le"]
     else:
-        crf = 21 if height <= 720 else (20 if height <= 1080 else 19)
+        crf = 20 if height <= 1080 else 19
+        preset = "slow" if quality_mode == "best" else "medium"
         args = [
             "-c:v", "libx265",
-            "-preset", "medium",
+            "-preset", preset,
             "-crf", str(crf),
+            "-profile:v", "main10",
+            "-pix_fmt", "yuv420p10le",
             "-x265-params", "aq-mode=3",
         ]
-        if use_10bit:
-            args += ["-profile:v", "main10", "-pix_fmt", "yuv420p10le"]
 
     if out_ext == ".mp4":
         args += ["-tag:v", "hvc1"]
@@ -131,6 +144,8 @@ def build_target_size_args(
             "-c:v", "hevc_nvenc",
             "-preset", "p7",
             "-tune", "hq",
+            "-profile:v", "main10",
+            "-pix_fmt", "p010le",
             "-rc", "vbr",
             "-b:v", f"{video_bitrate_kbps}k",
             "-maxrate", f"{maxrate}k",
@@ -141,18 +156,16 @@ def build_target_size_args(
             "-temporal-aq", "1",
             "-rc-lookahead", "32",
         ]
-        if is_10bit:
-            args += ["-profile:v", "main10", "-pix_fmt", "p010le"]
     else:
         args = [
             "-c:v", "libx265",
             "-preset", "medium",
+            "-profile:v", "main10",
+            "-pix_fmt", "yuv420p10le",
             "-b:v", f"{video_bitrate_kbps}k",
             "-maxrate", f"{maxrate}k",
             "-bufsize", f"{bufsize}k",
         ]
-        if is_10bit:
-            args += ["-profile:v", "main10", "-pix_fmt", "yuv420p10le"]
 
     if out_ext == ".mp4":
         args += ["-tag:v", "hvc1"]

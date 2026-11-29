@@ -9,10 +9,73 @@ ytdlp_download.py - Interactive video downloader powered by yt-dlp.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+TIMESTAMP_RE = re.compile(r"^\d+(?::\d{1,2}){0,2}(?:\.\d+)?$")
+
+
+def parse_timestamp_seconds(ts: str) -> float | None:
+    """Convert 'SS', 'MM:SS', or 'HH:MM:SS' (with optional decimals) into seconds."""
+    if not TIMESTAMP_RE.match(ts):
+        return None
+    parts = ts.split(":")
+    try:
+        total = 0.0
+        for part in parts:
+            total = total * 60.0 + float(part)
+        return total
+    except ValueError:
+        return None
+
+
+def prompt_time_segment(has_ffmpeg: bool) -> tuple[str | None, str]:
+    """
+    Optionally ask the user for a time range to download.
+    Returns (section_spec, filename_tag).
+    Example section_spec: '*0:30-2:15' or '*1:05:00-inf'.
+    """
+    if not has_ffmpeg:
+        return (None, "")
+
+    print("\nTime segment (optional — press Enter to download the full video):")
+    print("  Examples: 0:30-2:15 | 1:05:10-1:10:00 | 0:30- (to end) | -2:00 (from start)")
+
+    while True:
+        raw = input("Segment [full]: ").strip()
+        if not raw:
+            return (None, "")
+
+        if "-" not in raw:
+            print("Invalid range. Use a dash between start and end, e.g. 0:30-2:15.")
+            continue
+
+        start_raw, end_raw = (part.strip() for part in raw.split("-", 1))
+        start_ts = start_raw if start_raw else "0:00"
+        end_is_inf = end_raw.lower() in ("", "end", "inf")
+        end_ts = "inf" if end_is_inf else end_raw
+
+        start_sec = parse_timestamp_seconds(start_ts)
+        if start_sec is None:
+            print(f"Invalid start time '{start_ts}'. Use SS, MM:SS, or HH:MM:SS.")
+            continue
+
+        if not end_is_inf:
+            end_sec = parse_timestamp_seconds(end_ts)
+            if end_sec is None:
+                print(f"Invalid end time '{end_ts}'. Use SS, MM:SS, or HH:MM:SS.")
+                continue
+            if end_sec <= start_sec:
+                print("End time must be greater than start time.")
+                continue
+
+        safe_start = start_ts.replace(":", "-")
+        safe_end = "end" if end_is_inf else end_ts.replace(":", "-")
+        tag = f" [{safe_start}_{safe_end}]"
+        return (f"*{start_ts}-{end_ts}", tag)
 
 
 def format_duration(seconds: float | int | None) -> str:
@@ -148,7 +211,12 @@ def main() -> None:
         return
 
     _, mode, height = options[idx - 1]
-    output_template = "%(title).180B.%(ext)s"
+    section_spec, segment_tag = prompt_time_segment(has_ffmpeg)
+
+    if segment_tag:
+        output_template = f"%(title).150B{segment_tag}.%(ext)s"
+    else:
+        output_template = "%(title).180B.%(ext)s"
 
     cmd = [
         "yt-dlp",
@@ -157,6 +225,9 @@ def main() -> None:
         "-o",
         output_template,
     ]
+
+    if section_spec:
+        cmd += ["--download-sections", section_spec, "--force-keyframes-at-cuts"]
 
     if mode == "audio":
         if has_ffmpeg:

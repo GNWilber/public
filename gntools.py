@@ -43,6 +43,7 @@ def get_documents_dir(plat: str) -> Path:
     home = Path.home()
     if plat == "android":
         candidates = [
+            home / "storage" / "shared" / "Documents",
             home / "Documents",
             home / "storage" / "documents",
             Path("/storage/emulated/0/Documents"),
@@ -50,7 +51,7 @@ def get_documents_dir(plat: str) -> Path:
         for candidate in candidates:
             if candidate.exists():
                 return candidate
-        return home / "storage" / "documents"
+        return home / "storage" / "shared" / "Documents"
     return home / "Documents"
 
 

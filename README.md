@@ -6,7 +6,7 @@ Personal cross-platform CLI utility suite built for three daily devices:
 2. **Linux Laptop** — Intel integrated GPU, usually Fedora (`linux/`)
 3. **Android Phone** — Samsung Galaxy S25 running Termux (`android/`)
 
-This repository always lives at **`~/Documents/Git/public`** on every device (on Termux, `~/Documents` is symlinked to `~/storage/documents`).
+This repository always lives at **`~/Documents/Git/public`** on Windows/Linux and **`~/storage/shared/Documents/Git/public`** on Android Termux (with a `~/Documents` symlink created by the installer).
 
 ---
 
@@ -60,7 +60,7 @@ Clone this repository into `~/Documents/Git/public`, then run your platform's in
   ```
 - **Android (Termux)**: see [`android/README.md`](android/README.md)
   ```bash
-  bash ~/storage/documents/Git/public/android/install.sh
+  bash ~/storage/shared/Documents/Git/public/android/install.sh
   ```
 
 After reloading your shell, run `gntools` from any directory.
@@ -79,7 +79,7 @@ When you navigate to another folder inside `gntools`, your terminal **stays in t
 | **1** | **Shortcuts** | Quick jump to `Documents`, `Downloads`, `Documents/Git`, `Documents/Git/public`, `Desktop` / `Internal Storage`, `Home`. |
 | **2** | **Enter subfolder** | Lists subdirectories of the current folder (with optional toggle for hidden folders) and enters the chosen one. |
 | **3** | **Go up (`cd ..`)** | Moves one level up to the parent directory. |
-| **4** | **Download Video (`yt-dlp`)** | Prompts for a video URL, fetches available resolutions (480p, 720p, 1080p, 4K, audio-only, etc.), and downloads into the current folder using MP4 when possible and filesystem-safe title filenames. Automatically updates `yt-dlp` on Windows. |
+| **4** | **Download Video (`yt-dlp`)** | Prompts for a video URL, fetches available resolutions (480p, 720p, 1080p, 4K, audio-only, etc.), optionally downloads a specific time segment (`start-end`, e.g. `0:30-2:15`), and saves into the current folder using MP4 when possible and filesystem-safe title filenames. Automatically updates `yt-dlp` on Windows. |
 | **5** | **Convert Video (`ffmpeg`)** | Lists video files in the current folder and offers: (1) Compress to target MB (rejects sizes >= original, preserves audio when possible), (2) Export embedded subtitles (only when present in the file), (3) Visually transparent optimal movie compression using the active device's hardware/CPU profile. Output is `<name>-compressed.mkv` for MKV sources and `<name>-compressed.mp4` otherwise. |
 | **6** | **Export Code (`code_export.py`)** | Automatically detects all plain-text files (skipping binaries and `.git`/`node_modules`/venv folders), asks whether to scan current folder only or recursively, and writes `code_export.md` sorted alphabetically with root files first, then subfolders alphabetically at every level. |
 | **7** | **Git Helper (`git_helper.py`)** | Terminal Git menu tailored for GitHub GUI users, ordered from daily actions (`status`, `quick save & push`, `pull`, `commit`, `push`, `diff`, `log`) to branches, clone, stash, undo, and remote setup. |

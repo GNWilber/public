@@ -8,7 +8,7 @@ set -euo pipefail
 
 echo "=== gntools Android (Termux) Installer ==="
 
-if [ ! -d "$HOME/storage/documents" ]; then
+if [ ! -d "$HOME/storage/shared" ]; then
     echo ""
     echo "Termux storage is not set up yet. Running 'termux-setup-storage'..."
     echo "Please grant storage permission on your phone, then re-run this script if needed."
@@ -16,19 +16,20 @@ if [ ! -d "$HOME/storage/documents" ]; then
     sleep 2
 fi
 
-if [ -d "$HOME/storage/documents" ] && [ ! -e "$HOME/Documents" ]; then
-    ln -s "$HOME/storage/documents" "$HOME/Documents"
-    echo "Created symlink: ~/Documents -> ~/storage/documents"
+DOCS_DIR="$HOME/storage/shared/Documents"
+if [ -d "$DOCS_DIR" ] && [ ! -e "$HOME/Documents" ]; then
+    ln -s "$DOCS_DIR" "$HOME/Documents"
+    echo "Created symlink: ~/Documents -> ~/storage/shared/Documents"
 fi
 
-REPO_ROOT="$HOME/Documents/Git/public"
-if [ ! -f "$REPO_ROOT/gntools.py" ] && [ -f "$HOME/storage/documents/Git/public/gntools.py" ]; then
-    REPO_ROOT="$HOME/storage/documents/Git/public"
+REPO_ROOT="$HOME/storage/shared/Documents/Git/public"
+if [ ! -f "$REPO_ROOT/gntools.py" ] && [ -f "$HOME/Documents/Git/public/gntools.py" ]; then
+    REPO_ROOT="$HOME/Documents/Git/public"
 fi
 
 if [ ! -f "$REPO_ROOT/gntools.py" ]; then
-    echo "Error: Could not find gntools.py in ~/Documents/Git/public"
-    echo "Clone the repository into ~/Documents/Git/public first."
+    echo "Error: Could not find gntools.py in ~/storage/shared/Documents/Git/public"
+    echo "Clone the repository into ~/storage/shared/Documents/Git/public first."
     exit 1
 fi
 
@@ -71,12 +72,12 @@ END_MARKER="# <<< gntools <<<"
 read -r -d '' SHELL_BLOCK <<'EOF' || true
 # >>> gntools >>>
 gntools() {
-    local script="$HOME/Documents/Git/public/gntools.py"
+    local script="$HOME/storage/shared/Documents/Git/public/gntools.py"
     if [ ! -f "$script" ]; then
-        script="$HOME/storage/documents/Git/public/gntools.py"
+        script="$HOME/Documents/Git/public/gntools.py"
     fi
     if [ ! -f "$script" ]; then
-        echo "gntools.py not found in ~/Documents/Git/public" >&2
+        echo "gntools.py not found in ~/storage/shared/Documents/Git/public" >&2
         return 1
     fi
     local cwd_file
