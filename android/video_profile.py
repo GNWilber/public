@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 """
 android/video_profile.py - Video encoding profile for Android (Termux on Galaxy S25).
-Termux FFmpeg does not reliably expose Android MediaCodec hardware encoders, so
-software 10-bit HEVC (libx265 Main10) on ARM64 is used for high quality and full
-compatibility.
+Termux FFmpeg uses ARM64 CPU encoding (libx265). Presets are tuned to keep
+encoding speed and mobile thermals practical.
 """
 
 from __future__ import annotations
 
 
 def detect_encoder(is_10bit: bool = False) -> dict:
-    """Return CPU x265 10-bit encoder profile for Termux."""
+    """Return CPU x265 encoder profile for Termux."""
     return {
         "name": "libx265",
         "label": "CPU x265 10-bit (Termux ARM64)",
@@ -28,19 +27,20 @@ def build_optimal_movie_args(
     is_hdr: bool,
     out_ext: str,
     quality_mode: str = "fast",
+    src_codec: str = "",
 ) -> tuple[list[str], list[str]]:
     """
-    Build FFmpeg args for high-quality compression on Android/Termux.
+    Build FFmpeg args for compression on Android/Termux.
     quality_mode:
-      - 'fast': Balanced speed/thermals (medium <=1080p, fast >1080p)
-      - 'best': Maximum compression (slow preset, ideal for shorter clips)
+      - 'fast':    x265 fast (practical speed & thermals on phone)
+      - 'quality': x265 medium (better compression for short clips)
     """
-    if quality_mode == "best":
-        crf = 20 if height <= 1080 else 19
-        preset = "slow"
+    if quality_mode in ("quality", "cpu"):
+        crf = 21 if height <= 1080 else 20
+        preset = "medium"
     else:
-        crf = 22 if height <= 720 else (21 if height <= 1080 else 20)
-        preset = "medium" if height <= 1080 else "fast"
+        crf = 23 if height <= 720 else (22 if height <= 1080 else 21)
+        preset = "fast"
 
     args = [
         "-c:v", "libx265",
@@ -61,14 +61,17 @@ def build_target_size_args(
     video_bitrate_kbps: int,
     is_10bit: bool,
     out_ext: str,
+    quality_mode: str = "fast",
+    src_codec: str = "",
 ) -> tuple[list[str], list[str]]:
     """Build FFmpeg args targeting a specific video bitrate (kbps) on Android/Termux."""
     maxrate = max(video_bitrate_kbps + 100, int(video_bitrate_kbps * 1.4))
     bufsize = maxrate * 2
+    preset = "medium" if quality_mode in ("quality", "cpu") else "fast"
 
     args = [
         "-c:v", "libx265",
-        "-preset", "fast",
+        "-preset", preset,
         "-profile:v", "main10",
         "-pix_fmt", "yuv420p10le",
         "-b:v", f"{video_bitrate_kbps}k",

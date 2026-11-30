@@ -195,6 +195,43 @@ def run_ffmpeg_and_report(cmd: list[str], input_path: Path, output_path: Path) -
         print("=" * 54)
 
 
+def prompt_encoding_mode(encoder: dict) -> tuple[str | None, str]:
+    """
+    Unified speed vs quality mode selector used by BOTH Target Size and Optimal Movie modes.
+    Returns (quality_mode, display_label) where quality_mode is 'fast', 'quality', 'cpu', or None.
+    """
+    print("\nSelect encoding mode:")
+    if encoder.get("is_hw"):
+        print(f"  1. Fast GPU        — {encoder['label']} (fastest, recommended for long videos)")
+        print(f"  2. Quality GPU     — {encoder['label']} (better compression, slightly slower)")
+        print("  3. Best Size CPU   — CPU x265 10-bit (smallest file / best grain, slow — for short clips)")
+        print("  0. Cancel")
+        choice = input("\nSelect mode [1]: ").strip()
+        if choice == "0":
+            return (None, "")
+        if choice in ("", "1"):
+            return ("fast", f"Fast GPU ({encoder['label']})")
+        if choice == "2":
+            return ("quality", f"Quality GPU ({encoder['label']})")
+        if choice == "3":
+            return ("cpu", "CPU x265 10-bit (Best Size)")
+        print("Invalid choice.")
+        return (None, "")
+
+    print(f"  1. Fast CPU        — {encoder['label']} (faster)")
+    print(f"  2. Quality CPU     — {encoder['label']} (better compression, slower — for short clips)")
+    print("  0. Cancel")
+    choice = input("\nSelect mode [1]: ").strip()
+    if choice == "0":
+        return (None, "")
+    if choice in ("", "1"):
+        return ("fast", f"Fast CPU ({encoder['label']})")
+    if choice == "2":
+        return ("quality", f"Quality CPU ({encoder['label']})")
+    print("Invalid choice.")
+    return (None, "")
+
+
 def action_target_size(
     input_path: Path,
     meta: dict,
@@ -263,9 +300,14 @@ def action_target_size(
 
     pix_fmt = (video_stream.get("pix_fmt") or "").lower()
     is_10bit = "10le" in pix_fmt or "p010" in pix_fmt
+    src_codec = (video_stream.get("codec_name") or "").lower()
     encoder = profile.detect_encoder(is_10bit=is_10bit)
 
-    print(f"\nEncoder:        {encoder['label']}")
+    quality_mode, active_label = prompt_encoding_mode(encoder)
+    if not quality_mode:
+        return
+
+    print(f"\nEncoder:        {active_label}")
     print(f"Target video:   ~{video_bitrate_kbps} kbps")
     print(f"Audio:          {'AAC 96k' if force_audio_kbps else 'Copy (untouched)'}")
 
@@ -275,6 +317,8 @@ def action_target_size(
         video_bitrate_kbps=video_bitrate_kbps,
         is_10bit=is_10bit,
         out_ext=out_ext,
+        quality_mode=quality_mode,
+        src_codec=src_codec,
     )
     audio_args = build_audio_args(audio_streams, out_ext, force_reencode_kbps=force_audio_kbps)
 
@@ -374,6 +418,7 @@ def action_optimal_movie(
     fps = parse_fps(video_stream)
     pix_fmt = (video_stream.get("pix_fmt") or "").lower()
     color_transfer = (video_stream.get("color_transfer") or "").lower()
+    src_codec = (video_stream.get("codec_name") or "").lower()
     is_10bit = "10le" in pix_fmt or "p010" in pix_fmt
     is_hdr = color_transfer in ("smpte2084", "arib-std-b67")
 
@@ -382,28 +427,10 @@ def action_optimal_movie(
         return
 
     print("\nDetecting optimal encoder for this device...")
-    encoder = profile.detect_encoder(is_10bit=True)
+    encoder = profile.detect_encoder(is_10bit=is_10bit or is_hdr)
 
-    print("\nSelect compression speed vs efficiency:")
-    if encoder.get("is_hw"):
-        print(f"  1. Fast GPU  — {encoder['label']} (best for long movies, finishes in minutes)")
-        print("  2. Best Size — CPU x265 10-bit slow (smallest file & best film grain, slower — great for short clips)")
-    else:
-        print(f"  1. Balanced  — {encoder['label']} (good speed & quality)")
-        print("  2. Best Size — CPU x265 10-bit slow (smallest file & best film grain, slower — great for short clips)")
-    print("  0. Cancel")
-
-    mode_choice = input("\nSelect mode [1]: ").strip()
-    if mode_choice == "0":
-        return
-    if mode_choice == "2":
-        quality_mode = "best"
-        active_label = "CPU x265 10-bit (slow - max compression)"
-    elif mode_choice in ("", "1"):
-        quality_mode = "fast"
-        active_label = encoder["label"]
-    else:
-        print("Invalid choice.")
+    quality_mode, active_label = prompt_encoding_mode(encoder)
+    if not quality_mode:
         return
 
     out_ext = output_path.suffix.lower()
@@ -416,6 +443,7 @@ def action_optimal_movie(
         is_hdr=is_hdr,
         out_ext=out_ext,
         quality_mode=quality_mode,
+        src_codec=src_codec,
     )
     audio_args = build_audio_args(audio_streams, out_ext)
 

@@ -48,22 +48,20 @@ winget install yt-dlp.yt-dlp
    gntools
    ```
 
-## Optimal Movie Compression (`video_profile.py`)
+## Encoding Modes (`video_profile.py`)
 
-When running **Convert Video -> 3. Optimal movie compression**, you can choose between:
+Both **Target Size (MB)** and **Optimal Movie Compression** let you choose the speed/efficiency mode:
 
-1. **Fast GPU (`hevc_nvenc` 10-bit Main10)** — finishes full 4K movies in minutes on RTX 3060 Ti.
-2. **Best Size CPU (`libx265` 10-bit Main10, `-preset slow`, `crf 19–20`, `aq-mode=3`)** — 20–35% smaller files and sharper analog film-grain preservation; ideal for short clips or archival encodes when speed isn't critical.
+1. **Fast GPU (`hevc_nvenc` `p4` + `-hwaccel cuda` zero-copy pipeline)** — ~3x faster than `p7 + multipass fullres`, keeps native bit depth on GPU (`nv12` for 8-bit, `main10 p010le` for 10-bit/HDR). Best default for full movies.
+2. **Quality GPU (`hevc_nvenc` `p5` + `multipass qres` + `-hwaccel cuda`)** — slightly higher compression efficiency while staying fast on RTX 3060 Ti.
+3. **Best Size CPU (`libx265` 10-bit Main10, `medium` <=1080p / `fast` >1080p)** — smallest output size and best film-grain preservation; intended for shorter clips when speed doesn't matter.
 
-Both modes always encode in **10-bit HEVC (`main10`)** (even for 8-bit SDR sources) to prevent dark-scene banding on TVs/projectors and improve compression efficiency. All audio tracks are copied untouched, and `.mkv` files preserve all embedded subtitles and chapters.
+### Optimal Movie CQ Values (`hevc_nvenc`)
 
-### GPU `hevc_nvenc` Quality Ladder
+| Resolution | Fast GPU (`p4`) | Quality GPU (`p5` + `qres`) |
+|---|---|---|
+| <= 720p | CQ 25 | CQ 24 |
+| <= 1080p | CQ 24 | CQ 23 |
+| 1440p / 4K+ | CQ 23 | CQ 22 |
 
-| Resolution | <= 35 fps | > 35 fps | CQ |
-|---|---|---|---|
-| <= 720p | maxrate 6M / bufsize 12M | maxrate 8M / bufsize 16M | 22 |
-| <= 1080p | maxrate 12M / bufsize 24M | maxrate 16M / bufsize 32M | 21 |
-| <= 1440p | maxrate 22M / bufsize 44M | maxrate 32M / bufsize 64M | 20 |
-| 4K+ | maxrate 50M / bufsize 100M | maxrate 65M / bufsize 130M | 19 |
-
-All GPU tiers use `-preset p7 -tune hq -profile:v main10 -pix_fmt p010le -rc vbr -qmin 14 -qmax 28 -b:v 0 -multipass fullres -spatial-aq 1 -aq-strength 8 -temporal-aq 1 -rc-lookahead 32 -bf 4 -b_ref_mode middle`.
+All audio tracks are copied untouched (`-c:a copy`), and `.mkv` files preserve all embedded subtitles and chapters.

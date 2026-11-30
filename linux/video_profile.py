@@ -2,15 +2,18 @@
 """
 linux/video_profile.py - Video encoding profile for Linux (Fedora and other distros).
 Automatically detects available hardware acceleration in priority order:
-  1. NVIDIA NVENC (hevc_nvenc 10-bit)
-  2. Intel / AMD VA-API (hevc_vaapi via /dev/dri/renderD*, 10-bit if supported)
-  3. CPU libx265 10-bit fallback (software, excellent quality per GB)
+  1. NVIDIA NVENC (hevc_nvenc + CUDA hwaccel)
+  2. Intel / AMD VA-API (hevc_vaapi via /dev/dri/renderD*)
+  3. CPU libx265 10-bit fallback (software)
 """
 
 from __future__ import annotations
 
 import glob
 import subprocess
+
+NVDEC_8BIT_CODECS = {"h264", "hevc", "vp9", "av1", "mpeg2video", "vc1"}
+NVDEC_10BIT_CODECS = {"hevc", "vp9", "av1"}
 
 
 def _probe_nvenc() -> bool:
@@ -36,12 +39,19 @@ def _probe_vaapi(device: str, use_10bit: bool = False) -> bool:
     return subprocess.run(cmd, capture_output=True, check=False).returncode == 0
 
 
+def _can_cuda_hwaccel(src_codec: str, is_10bit: bool) -> bool:
+    codec = (src_codec or "").lower()
+    if is_10bit:
+        return codec in NVDEC_10BIT_CODECS
+    return codec in NVDEC_8BIT_CODECS
+
+
 def detect_encoder(is_10bit: bool = False) -> dict:
     """Auto-detect NVENC -> VA-API (Intel/AMD iGPU) -> CPU libx265."""
     if _probe_nvenc():
         return {
             "name": "hevc_nvenc",
-            "label": "NVIDIA NVENC HEVC 10-bit (Hardware)",
+            "label": "NVIDIA NVENC HEVC (Hardware)",
             "is_hw": True,
             "device": None,
             "vaapi_10bit": False,
@@ -52,7 +62,7 @@ def detect_encoder(is_10bit: bool = False) -> dict:
         if _probe_vaapi(node, use_10bit=True):
             return {
                 "name": "hevc_vaapi",
-                "label": f"Intel/AMD VA-API HEVC 10-bit ({node})",
+                "label": f"Intel/AMD VA-API HEVC ({node})",
                 "is_hw": True,
                 "device": node,
                 "vaapi_10bit": True,
@@ -68,7 +78,7 @@ def detect_encoder(is_10bit: bool = False) -> dict:
 
     return {
         "name": "libx265",
-        "label": "CPU x265 10-bit (Software - no working GPU HEVC encoder detected)",
+        "label": "CPU x265 (Software - no working GPU HEVC encoder detected)",
         "is_hw": False,
         "device": None,
         "vaapi_10bit": False,
@@ -84,18 +94,15 @@ def build_optimal_movie_args(
     is_hdr: bool,
     out_ext: str,
     quality_mode: str = "fast",
+    src_codec: str = "",
 ) -> tuple[list[str], list[str]]:
-    """
-    Build FFmpeg args for visually transparent movie compression on Linux.
-    quality_mode:
-      - 'fast': Detected GPU encoder (NVENC/VA-API) or CPU medium fallback
-      - 'best': Software CPU libx265 10-bit slow (smallest file, best film grain)
-    """
+    """Build FFmpeg args for visually transparent movie compression on Linux."""
+    use_10bit = is_10bit or is_hdr
     prefix: list[str] = []
 
-    if quality_mode == "best" or encoder["name"] == "libx265":
-        crf = 20 if height <= 1080 else 19
-        preset = "slow" if quality_mode == "best" else "medium"
+    if quality_mode == "cpu" or encoder["name"] == "libx265":
+        crf = 21 if height <= 1080 else 20
+        preset = "medium" if (quality_mode in ("quality", "cpu") and height <= 1080) else "fast"
         args = [
             "-c:v", "libx265",
             "-preset", preset,
@@ -106,48 +113,60 @@ def build_optimal_movie_args(
         ]
 
     elif encoder["name"] == "hevc_nvenc":
-        high_fps = fps > 35.0
-        if height <= 720:
-            cq, maxrate = (22, 8 if high_fps else 6)
-        elif height <= 1080:
-            cq, maxrate = (21, 16 if high_fps else 12)
-        elif height <= 1440:
-            cq, maxrate = (20, 32 if high_fps else 22)
-        else:
-            cq, maxrate = (19, 65 if high_fps else 50)
+        use_cuda_pipe = _can_cuda_hwaccel(src_codec, is_10bit)
+        if use_cuda_pipe:
+            prefix = ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]
 
-        args = [
-            "-c:v", "hevc_nvenc",
-            "-preset", "p7",
-            "-tune", "hq",
-            "-profile:v", "main10",
-            "-pix_fmt", "p010le",
-            "-rc", "vbr",
-            "-cq", str(cq),
-            "-qmin", "14",
-            "-qmax", "28",
-            "-b:v", "0",
-            "-maxrate", f"{maxrate}M",
-            "-bufsize", f"{maxrate * 2}M",
-            "-multipass", "fullres",
-            "-spatial-aq", "1",
-            "-aq-strength", "8",
-            "-temporal-aq", "1",
-            "-rc-lookahead", "32",
-            "-bf", "4",
-            "-b_ref_mode", "middle",
-        ]
+        if quality_mode == "quality":
+            cq = 24 if height <= 720 else (23 if height <= 1080 else 22)
+            args = [
+                "-c:v", "hevc_nvenc",
+                "-preset", "p5",
+                "-tune", "hq",
+                "-rc", "vbr",
+                "-cq", str(cq),
+                "-b:v", "0",
+                "-multipass", "qres",
+                "-spatial-aq", "1",
+                "-aq-strength", "6",
+                "-rc-lookahead", "20",
+                "-bf", "3",
+                "-b_ref_mode", "middle",
+            ]
+        else:
+            cq = 25 if height <= 720 else (24 if height <= 1080 else 23)
+            args = [
+                "-c:v", "hevc_nvenc",
+                "-preset", "p4",
+                "-tune", "hq",
+                "-rc", "vbr",
+                "-cq", str(cq),
+                "-b:v", "0",
+                "-spatial-aq", "1",
+                "-rc-lookahead", "16",
+                "-bf", "3",
+            ]
+        if use_10bit:
+            args += ["-profile:v", "main10"]
+            if not use_cuda_pipe:
+                args += ["-pix_fmt", "p010le"]
 
     else:  # hevc_vaapi
         prefix = ["-vaapi_device", encoder["device"]]
-        vaapi_10 = encoder.get("vaapi_10bit", False)
+        vaapi_10 = use_10bit and encoder.get("vaapi_10bit", False)
         pix = "p010" if vaapi_10 else "nv12"
-        qp = 22 if height <= 720 else (21 if height <= 1080 else (20 if height <= 1440 else 19))
+        if quality_mode == "quality":
+            qp = 22 if height <= 720 else (21 if height <= 1080 else 20)
+            comp_level = "1"
+        else:
+            qp = 24 if height <= 720 else (23 if height <= 1080 else 22)
+            comp_level = "4"
         args = [
             "-vf", f"format={pix},hwupload",
             "-c:v", "hevc_vaapi",
             "-rc_mode", "CQP",
             "-qp", str(qp),
+            "-compression_level", comp_level,
         ]
         if vaapi_10:
             args += ["-profile:v", "main10"]
@@ -163,33 +182,66 @@ def build_target_size_args(
     video_bitrate_kbps: int,
     is_10bit: bool,
     out_ext: str,
+    quality_mode: str = "fast",
+    src_codec: str = "",
 ) -> tuple[list[str], list[str]]:
     """Build FFmpeg args targeting a specific video bitrate (kbps) on Linux."""
     maxrate = max(video_bitrate_kbps + 100, int(video_bitrate_kbps * 1.35))
     bufsize = maxrate * 2
     prefix: list[str] = []
 
-    if encoder["name"] == "hevc_nvenc":
+    if quality_mode == "cpu" or encoder["name"] == "libx265":
+        preset = "medium" if quality_mode in ("quality", "cpu") else "fast"
         args = [
-            "-c:v", "hevc_nvenc",
-            "-preset", "p7",
-            "-tune", "hq",
+            "-c:v", "libx265",
+            "-preset", preset,
             "-profile:v", "main10",
-            "-pix_fmt", "p010le",
-            "-rc", "vbr",
+            "-pix_fmt", "yuv420p10le",
             "-b:v", f"{video_bitrate_kbps}k",
             "-maxrate", f"{maxrate}k",
             "-bufsize", f"{bufsize}k",
-            "-multipass", "fullres",
-            "-spatial-aq", "1",
-            "-temporal-aq", "1",
-            "-rc-lookahead", "32",
         ]
 
-    elif encoder["name"] == "hevc_vaapi":
+    elif encoder["name"] == "hevc_nvenc":
+        use_cuda_pipe = _can_cuda_hwaccel(src_codec, is_10bit)
+        if use_cuda_pipe:
+            prefix = ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]
+
+        if quality_mode == "quality":
+            args = [
+                "-c:v", "hevc_nvenc",
+                "-preset", "p5",
+                "-tune", "hq",
+                "-rc", "vbr",
+                "-b:v", f"{video_bitrate_kbps}k",
+                "-maxrate", f"{maxrate}k",
+                "-bufsize", f"{bufsize}k",
+                "-multipass", "qres",
+                "-spatial-aq", "1",
+                "-rc-lookahead", "20",
+            ]
+        else:
+            args = [
+                "-c:v", "hevc_nvenc",
+                "-preset", "p4",
+                "-tune", "hq",
+                "-rc", "vbr",
+                "-b:v", f"{video_bitrate_kbps}k",
+                "-maxrate", f"{maxrate}k",
+                "-bufsize", f"{bufsize}k",
+                "-spatial-aq", "1",
+                "-rc-lookahead", "16",
+            ]
+        if is_10bit:
+            args += ["-profile:v", "main10"]
+            if not use_cuda_pipe:
+                args += ["-pix_fmt", "p010le"]
+
+    else:  # hevc_vaapi
         prefix = ["-vaapi_device", encoder["device"]]
-        vaapi_10 = encoder.get("vaapi_10bit", False)
+        vaapi_10 = is_10bit and encoder.get("vaapi_10bit", False)
         pix = "p010" if vaapi_10 else "nv12"
+        comp_level = "1" if quality_mode == "quality" else "4"
         args = [
             "-vf", f"format={pix},hwupload",
             "-c:v", "hevc_vaapi",
@@ -197,20 +249,10 @@ def build_target_size_args(
             "-b:v", f"{video_bitrate_kbps}k",
             "-maxrate", f"{maxrate}k",
             "-bufsize", f"{bufsize}k",
+            "-compression_level", comp_level,
         ]
         if vaapi_10:
             args += ["-profile:v", "main10"]
-
-    else:
-        args = [
-            "-c:v", "libx265",
-            "-preset", "medium",
-            "-profile:v", "main10",
-            "-pix_fmt", "yuv420p10le",
-            "-b:v", f"{video_bitrate_kbps}k",
-            "-maxrate", f"{maxrate}k",
-            "-bufsize", f"{bufsize}k",
-        ]
 
     if out_ext == ".mp4":
         args += ["-tag:v", "hvc1"]
