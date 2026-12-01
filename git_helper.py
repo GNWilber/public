@@ -11,6 +11,11 @@ import subprocess
 from pathlib import Path
 
 
+def term_rule(char: str = "-") -> str:
+    cols = shutil.get_terminal_size(fallback=(50, 24)).columns
+    return char * max(24, min(50, cols - 1))
+
+
 def run_git(args: list[str], capture: bool = False) -> subprocess.CompletedProcess:
     """Run a git command, optionally displaying the exact command executed."""
     cmd = ["git", *args]
@@ -49,14 +54,14 @@ def get_repo_summary() -> str:
             behind, ahead = int(parts[0]), int(parts[1])
             sync_parts = []
             if ahead:
-                sync_parts.append(f"ahead {ahead}")
+                sync_parts.append(f"+{ahead}")
             if behind:
-                sync_parts.append(f"behind {behind}")
+                sync_parts.append(f"-{behind}")
             if sync_parts:
-                sync = " | " + ", ".join(sync_parts)
+                sync = " | " + "/".join(sync_parts)
 
-    change_txt = f"{len(changes)} changed file(s)" if changes else "clean"
-    return f"Repo: {repo_name} | Branch: {branch} | {change_txt}{sync}"
+    change_txt = f"{len(changes)} changed" if changes else "clean"
+    return f"{repo_name} ({branch}) | {change_txt}{sync}"
 
 
 def push_smart() -> None:
@@ -229,12 +234,12 @@ def action_undo() -> None:
         print("Current folder is not a Git repository.")
         return
     print("\n--- Undo & Discard ---")
-    print("  1. Unstage all files (keep file edits)      [git reset]")
-    print("  2. Discard edits to a specific file         [git checkout -- <file>]")
-    print("  3. Discard ALL uncommitted edits (CAREFUL!) [git reset --hard]")
-    print("  4. Fix last commit message                  [git commit --amend]")
-    print("  5. Undo last commit (keep changes staged)   [git reset --soft HEAD~1]")
-    print("  0. Back")
+    print(" 1. Unstage all files (git reset)")
+    print(" 2. Discard edits to one file")
+    print(" 3. Discard ALL edits (git reset --hard)")
+    print(" 4. Edit last commit message (--amend)")
+    print(" 5. Undo last commit (keep staged)")
+    print(" 0. Back")
 
     choice = input("\nSelect option: ").strip()
     if choice in ("", "0"):
@@ -293,23 +298,24 @@ def main() -> None:
         return
 
     while True:
-        print("\n" + "-" * 54)
-        print("  Git Helper")
-        print(f"  {get_repo_summary()}")
-        print("-" * 54)
-        print("   1. Status                  (see modified files)")
-        print("   2. Quick Save & Push       (add all + commit + push)")
-        print("   3. Pull latest changes     (download from GitHub)")
-        print("   4. Stage & Commit          (save locally without pushing)")
-        print("   5. Push commits            (upload to GitHub)")
-        print("   6. View Changes (Diff)     (inspect line changes)")
-        print("   7. Commit History (Log)    (recent 20 commits)")
-        print("   8. Branches                (switch, create, merge, delete)")
-        print("   9. Clone repository        (download repo from URL)")
-        print("  10. Stash                   (shelve / restore changes)")
-        print("  11. Undo & Discard          (unstage, revert, amend)")
-        print("  12. Init & Remotes          (git init, set origin)")
-        print("   0. Back to gntools")
+        dash = term_rule("-")
+        print(f"\n{dash}")
+        print(" Git Helper")
+        print(f" {get_repo_summary()}")
+        print(dash)
+        print("  1. Status - modified files")
+        print("  2. Quick Save & Push - add/commit/push")
+        print("  3. Pull - download latest changes")
+        print("  4. Stage & Commit - save locally")
+        print("  5. Push - upload commits")
+        print("  6. Diff - view line changes")
+        print("  7. Log - last 20 commits")
+        print("  8. Branches - switch/create/merge")
+        print("  9. Clone - download repo from URL")
+        print(" 10. Stash - shelve / restore edits")
+        print(" 11. Undo & Discard - revert / amend")
+        print(" 12. Init & Remotes - init / origin")
+        print("  0. Back")
 
         choice = input("\nChoose a Git action: ").strip()
 

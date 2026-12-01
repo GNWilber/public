@@ -8,12 +8,21 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import sys
 from pathlib import Path
+
+# Avoid creating __pycache__/*.pyc files inside the synced Git repo
+sys.dont_write_bytecode = True
 
 REPO_ROOT = Path(__file__).resolve().parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+
+
+def term_rule(char: str = "-") -> str:
+    cols = shutil.get_terminal_size(fallback=(50, 24)).columns
+    return char * max(24, min(50, cols - 1))
 
 
 def detect_platform() -> str:
@@ -101,8 +110,8 @@ def menu_shortcuts(plat: str) -> None:
     shortcuts = get_shortcuts(plat)
     print("\n--- Quick Shortcuts ---")
     for idx, (label, path) in enumerate(shortcuts, start=1):
-        status = "" if path.exists() else " [not found]"
-        print(f"  {idx}. {label}  ({path}){status}")
+        status = "" if path.exists() else " [missing]"
+        print(f"  {idx}. {label}{status}")
     print("  0. Back")
 
     choice = input("\nSelect shortcut: ").strip()
@@ -222,20 +231,22 @@ def main() -> None:
     try:
         while True:
             cwd = Path.cwd()
-            print("\n" + "=" * 53)
-            print(f"  gntools  [{plat_name}]")
-            print(f"  Dir: {cwd}")
-            print("=" * 53)
-            print("  1. Shortcuts (Documents, Downloads, Git, ...)")
-            print("  2. Enter subfolder")
-            print("  3. Go up one level (cd ..)")
-            print("-" * 53)
-            print("  4. Download Video (yt-dlp)")
-            print("  5. Convert Video (ffmpeg)")
-            print("  6. Export Code (code_export.md)")
-            print("  7. Git Helper (GitHub / Git)")
-            print("-" * 53)
-            print("  0. Exit")
+            eq = term_rule("=")
+            dash = term_rule("-")
+            print(f"\n{eq}")
+            print(f" gntools [{plat_name}]")
+            print(f" {cwd}")
+            print(eq)
+            print(" 1. Shortcuts (Docs, Downloads, Git)")
+            print(" 2. Enter subfolder")
+            print(" 3. Go up one level (cd ..)")
+            print(dash)
+            print(" 4. Download Video (yt-dlp)")
+            print(" 5. Convert Video (ffmpeg)")
+            print(" 6. Export Code (code_export.md)")
+            print(" 7. Git Helper (GitHub / Git)")
+            print(dash)
+            print(" 0. Exit")
 
             choice = input("\nChoose an option: ").strip()
 

@@ -41,8 +41,8 @@ def prompt_time_segment(has_ffmpeg: bool) -> tuple[str | None, str]:
     if not has_ffmpeg:
         return (None, "")
 
-    print("\nTime segment (optional — press Enter to download the full video):")
-    print("  Examples: 0:30-2:15 | 1:05:10-1:10:00 | 0:30- (to end) | -2:00 (from start)")
+    print("\nTime segment (Enter = full video):")
+    print(" Ex: 0:30-2:15 | 0:30- | -2:00")
 
     while True:
         raw = input("Segment [full]: ").strip()

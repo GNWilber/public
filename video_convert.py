@@ -37,6 +37,11 @@ TEXT_SUB_CODECS = {"subrip", "srt", "mov_text", "webvtt", "text"}
 ASS_SUB_CODECS = {"ass", "ssa"}
 
 
+def term_rule(char: str = "-") -> str:
+    cols = shutil.get_terminal_size(fallback=(50, 24)).columns
+    return char * max(24, min(50, cols - 1))
+
+
 def detect_platform() -> str:
     if sys.platform == "win32":
         return "windows"
@@ -184,15 +189,16 @@ def run_ffmpeg_and_report(cmd: list[str], input_path: Path, output_path: Path) -
         orig_size = input_path.stat().st_size
         new_size = output_path.stat().st_size
         saved_pct = (1.0 - (new_size / orig_size)) * 100.0 if orig_size > 0 else 0.0
-        print("\n" + "=" * 54)
-        print("  Conversion Complete!")
-        print(f"  Original:   {format_size(orig_size)}")
-        print(f"  Compressed: {format_size(new_size)}")
+        eq = term_rule("=")
+        print(f"\n{eq}")
+        print(" Conversion Complete!")
+        print(f" Original:   {format_size(orig_size)}")
+        print(f" Compressed: {format_size(new_size)}")
         if saved_pct >= 0:
-            print(f"  Saved:      {saved_pct:.1f}%")
+            print(f" Saved:      {saved_pct:.1f}%")
         else:
-            print(f"  Note:       Output is {abs(saved_pct):.1f}% larger than original.")
-        print("=" * 54)
+            print(f" Note: Output is {abs(saved_pct):.1f}% larger.")
+        print(eq)
 
 
 def prompt_encoding_mode(encoder: dict) -> tuple[str | None, str]:
@@ -200,12 +206,13 @@ def prompt_encoding_mode(encoder: dict) -> tuple[str | None, str]:
     Unified speed vs quality mode selector used by BOTH Target Size and Optimal Movie modes.
     Returns (quality_mode, display_label) where quality_mode is 'fast', 'quality', 'cpu', or None.
     """
-    print("\nSelect encoding mode:")
+    print(f"\nEncoder: {encoder['label']}")
+    print("Select encoding mode:")
     if encoder.get("is_hw"):
-        print(f"  1. Fast GPU        — {encoder['label']} (fastest, slightly larger file)")
-        print(f"  2. Quality GPU     — {encoder['label']} (smaller file / better efficiency, ~20% slower)")
-        print("  3. Best Size CPU   — CPU x265 10-bit (smallest file / best grain, slow — for short clips)")
-        print("  0. Cancel")
+        print(" 1. Fast GPU - fastest, slightly larger")
+        print(" 2. Quality GPU - smaller file (~20% slower)")
+        print(" 3. Best Size CPU - x265, slow (short clips)")
+        print(" 0. Cancel")
         choice = input("\nSelect mode [1]: ").strip()
         if choice == "0":
             return (None, "")
@@ -218,9 +225,9 @@ def prompt_encoding_mode(encoder: dict) -> tuple[str | None, str]:
         print("Invalid choice.")
         return (None, "")
 
-    print(f"  1. Fast CPU        — {encoder['label']} (faster)")
-    print(f"  2. Quality CPU     — {encoder['label']} (better compression, slower — for short clips)")
-    print("  0. Cancel")
+    print(" 1. Fast CPU - faster (x265 fast)")
+    print(" 2. Quality CPU - smaller file (short clips)")
+    print(" 0. Cancel")
     choice = input("\nSelect mode [1]: ").strip()
     if choice == "0":
         return (None, "")
@@ -519,21 +526,20 @@ def main() -> None:
     duration = float((meta.get("format") or {}).get("duration") or 0.0)
     fps = parse_fps(v0)
 
-    print("\n" + "-" * 54)
-    print(f"  File:      {input_path.name}")
-    print(f"  Size:      {format_size(input_path.stat().st_size)}")
-    print(f"  Duration:  {format_duration(duration)}")
-    print(f"  Video:     {v0.get('width')}x{v0.get('height')} @ {fps:.2f} fps ({v0.get('codec_name')})")
-    print(f"  Audio:     {len(audio_streams)} track(s)")
-    print(f"  Subtitles: {len(sub_streams)} track(s)")
-    print("-" * 54)
-    print("  1. Compress to target size (MB)")
+    dash = term_rule("-")
+    print(f"\n{dash}")
+    print(f" File:   {input_path.name}")
+    print(f" Size:   {format_size(input_path.stat().st_size)} | {format_duration(duration)}")
+    print(f" Video:  {v0.get('width')}x{v0.get('height')} @ {fps:.1f}fps ({v0.get('codec_name')})")
+    print(f" Tracks: {len(audio_streams)} audio, {len(sub_streams)} subs")
+    print(dash)
+    print(" 1. Compress to target size (MB)")
     if sub_streams:
-        print(f"  2. Export subtitles ({len(sub_streams)} track(s) found)")
+        print(f" 2. Export subtitles ({len(sub_streams)} track(s))")
     else:
-        print("  2. Export subtitles [Unavailable - no subtitle tracks in file]")
-    print("  3. Optimal movie compression (high quality, compact size)")
-    print("  0. Back")
+        print(" 2. Export subtitles [none in file]")
+    print(" 3. Optimal movie compression")
+    print(" 0. Back")
 
     action = input("\nSelect action: ").strip()
     if action == "1":
