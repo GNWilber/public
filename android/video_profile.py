@@ -35,12 +35,8 @@ def build_optimal_movie_args(
       - 'fast':    x265 fast (practical speed & thermals on phone)
       - 'quality': x265 medium (better compression for short clips)
     """
-    if quality_mode in ("quality", "cpu"):
-        crf = 21 if height <= 1080 else 20
-        preset = "medium"
-    else:
-        crf = 23 if height <= 720 else (22 if height <= 1080 else 21)
-        preset = "fast"
+    crf = 22 if height <= 720 else (21 if height <= 1080 else 20)
+    preset = "medium" if quality_mode in ("quality", "cpu") else "fast"
 
     args = [
         "-c:v", "libx265",

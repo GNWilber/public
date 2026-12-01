@@ -38,20 +38,28 @@ def platform_label(plat: str) -> str:
     return labels.get(plat, plat)
 
 
+def get_android_shared_dir() -> Path:
+    """Return Android's shared internal storage root in Termux."""
+    home = Path.home()
+    for candidate in (home / "storage" / "shared", Path("/storage/emulated/0")):
+        if candidate.exists():
+            return candidate
+    return home / "storage" / "shared"
+
+
 def get_documents_dir(plat: str) -> Path:
     """Resolve the Documents directory consistently across Windows, Linux, and Termux."""
     home = Path.home()
     if plat == "android":
-        candidates = [
-            home / "storage" / "shared" / "Documents",
+        shared = get_android_shared_dir()
+        for candidate in (
+            shared / "Documents",
             home / "Documents",
             home / "storage" / "documents",
-            Path("/storage/emulated/0/Documents"),
-        ]
-        for candidate in candidates:
+        ):
             if candidate.exists():
                 return candidate
-        return home / "storage" / "shared" / "Documents"
+        return shared / "Documents"
     return home / "Documents"
 
 
@@ -61,15 +69,19 @@ def get_shortcuts(plat: str) -> list[tuple[str, Path]]:
     docs = get_documents_dir(plat)
 
     if plat == "android":
-        downloads = home / "storage" / "downloads"
-        if not downloads.exists() and Path("/storage/emulated/0/Download").exists():
-            downloads = Path("/storage/emulated/0/Download")
+        shared = get_android_shared_dir()
+        downloads = shared / "Download"
+        if not downloads.exists():
+            for fallback in (shared / "Downloads", home / "storage" / "downloads"):
+                if fallback.exists():
+                    downloads = fallback
+                    break
         shortcuts = [
             ("Documents", docs),
             ("Downloads", downloads),
             ("Git (Documents/Git)", docs / "Git"),
             ("gntools Repo (Documents/Git/public)", docs / "Git" / "public"),
-            ("Internal Storage", home / "storage" / "shared"),
+            ("Internal Storage (shared)", shared),
             ("Termux Home (~)", home),
         ]
     else:

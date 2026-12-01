@@ -65,23 +65,17 @@ def detect_encoder(is_10bit: bool = False) -> dict:
     }
 
 
-def _nvenc_optimal_cq(height: int, quality_mode: str) -> int:
+def _nvenc_optimal_cq(height: int) -> int:
     """
-    Balanced visually transparent CQ values for Ampere hevc_nvenc.
-    Avoids bitrate bloat while remaining transparent on TVs/projectors.
+    Consistent visually transparent CQ target for Ampere hevc_nvenc.
+    Both Fast (p4) and Quality (p5 + qres) target the same visual quality:
+    Fast finishes quicker with a slightly larger file; Quality produces a smaller file.
     """
-    if quality_mode == "quality":
-        if height <= 720:
-            return 24
-        if height <= 1080:
-            return 23
-        return 22
-    # fast mode
     if height <= 720:
-        return 25
-    if height <= 1080:
         return 24
-    return 23
+    if height <= 1080:
+        return 23
+    return 22
 
 
 def build_optimal_movie_args(
@@ -111,7 +105,7 @@ def build_optimal_movie_args(
         if use_cuda_pipe:
             prefix = ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]
 
-        cq = _nvenc_optimal_cq(height, quality_mode)
+        cq = _nvenc_optimal_cq(height)
         if quality_mode == "quality":
             args = [
                 "-c:v", "hevc_nvenc",

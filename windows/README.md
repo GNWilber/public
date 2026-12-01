@@ -58,10 +58,12 @@ Both **Target Size (MB)** and **Optimal Movie Compression** let you choose the s
 
 ### Optimal Movie CQ Values (`hevc_nvenc`)
 
-| Resolution | Fast GPU (`p4`) | Quality GPU (`p5` + `qres`) |
-|---|---|---|
-| <= 720p | CQ 25 | CQ 24 |
-| <= 1080p | CQ 24 | CQ 23 |
-| 1440p / 4K+ | CQ 23 | CQ 22 |
+Both `Fast GPU` (`p4`) and `Quality GPU` (`p5` + `multipass qres`) target the **same visual quality** — `Fast GPU` finishes quicker with a slightly larger file, while `Quality GPU` produces a smaller file (and better quality inside a fixed Target MB cap):
+
+| Resolution | CQ (`Fast` & `Quality`) |
+|---|---|
+| <= 720p | CQ 24 |
+| <= 1080p | CQ 23 |
+| 1440p / 4K+ | CQ 22 |
 
 All audio tracks are copied untouched (`-c:a copy`), and `.mkv` files preserve all embedded subtitles and chapters.

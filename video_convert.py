@@ -202,8 +202,8 @@ def prompt_encoding_mode(encoder: dict) -> tuple[str | None, str]:
     """
     print("\nSelect encoding mode:")
     if encoder.get("is_hw"):
-        print(f"  1. Fast GPU        — {encoder['label']} (fastest, recommended for long videos)")
-        print(f"  2. Quality GPU     — {encoder['label']} (better compression, slightly slower)")
+        print(f"  1. Fast GPU        — {encoder['label']} (fastest, slightly larger file)")
+        print(f"  2. Quality GPU     — {encoder['label']} (smaller file / better efficiency, ~20% slower)")
         print("  3. Best Size CPU   — CPU x265 10-bit (smallest file / best grain, slow — for short clips)")
         print("  0. Cancel")
         choice = input("\nSelect mode [1]: ").strip()

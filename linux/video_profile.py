@@ -117,8 +117,8 @@ def build_optimal_movie_args(
         if use_cuda_pipe:
             prefix = ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]
 
+        cq = 24 if height <= 720 else (23 if height <= 1080 else 22)
         if quality_mode == "quality":
-            cq = 24 if height <= 720 else (23 if height <= 1080 else 22)
             args = [
                 "-c:v", "hevc_nvenc",
                 "-preset", "p5",
@@ -134,7 +134,6 @@ def build_optimal_movie_args(
                 "-b_ref_mode", "middle",
             ]
         else:
-            cq = 25 if height <= 720 else (24 if height <= 1080 else 23)
             args = [
                 "-c:v", "hevc_nvenc",
                 "-preset", "p4",
@@ -155,12 +154,8 @@ def build_optimal_movie_args(
         prefix = ["-vaapi_device", encoder["device"]]
         vaapi_10 = use_10bit and encoder.get("vaapi_10bit", False)
         pix = "p010" if vaapi_10 else "nv12"
-        if quality_mode == "quality":
-            qp = 22 if height <= 720 else (21 if height <= 1080 else 20)
-            comp_level = "1"
-        else:
-            qp = 24 if height <= 720 else (23 if height <= 1080 else 22)
-            comp_level = "4"
+        qp = 23 if height <= 720 else (22 if height <= 1080 else 21)
+        comp_level = "1" if quality_mode == "quality" else "4"
         args = [
             "-vf", f"format={pix},hwupload",
             "-c:v", "hevc_vaapi",
