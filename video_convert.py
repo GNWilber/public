@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-video_convert.py - Interactive FFmpeg video converter.
+video_convert.py - Interactive FFmpeg video toolkit.
 Loads the platform-specific encoder profile from:
   - windows/video_profile.py  (NVIDIA RTX NVENC HEVC + CPU fallback)
   - linux/video_profile.py    (Auto: NVENC -> Intel/AMD VA-API -> CPU libx265)
@@ -11,6 +11,7 @@ Features:
   2. Export embedded subtitles (only when supported by the selected file)
   3. Optimal movie compression (shrinks huge 30-40 GB remuxes/scans while staying
      visually transparent on TVs and projectors)
+  4. Trim / cut video by timestamps (lossless stream copy, no re-encoding)
 """
 
 from __future__ import annotations
@@ -18,10 +19,13 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+TIMESTAMP_RE = re.compile(r"^\d+(?::\d{1,2}){0,2}(?:\.\d+)?$")
 
 REPO_ROOT = Path(__file__).resolve().parent
 
@@ -477,8 +481,89 @@ def action_optimal_movie(
     run_ffmpeg_and_report(cmd, input_path, output_path)
 
 
+def parse_timestamp_seconds(ts: str) -> float | None:
+    """Convert 'SS', 'MM:SS', or 'HH:MM:SS' (with optional decimals) into seconds."""
+    if not TIMESTAMP_RE.match(ts):
+        return None
+    parts = ts.split(":")
+    try:
+        total = 0.0
+        for part in parts:
+            total = total * 60.0 + float(part)
+        return total
+    except ValueError:
+        return None
+
+
+def action_trim_video(input_path: Path, duration: float) -> None:
+    """Option 4: Losslessly trim/cut a video by start-end timestamps (-c copy)."""
+    if duration > 0:
+        print(f"\nVideo duration: {format_duration(duration)}")
+    print("Trim range (lossless, no re-encoding):")
+    print(" Ex: 0:30-2:15 | 0:30- | -2:00")
+
+    while True:
+        raw = input("Range (Enter to cancel): ").strip()
+        if not raw:
+            return
+
+        if "-" not in raw:
+            print("Invalid range. Use a dash, e.g. 0:30-2:15.")
+            continue
+
+        start_raw, end_raw = (part.strip() for part in raw.split("-", 1))
+        start_ts = start_raw if start_raw else "0:00"
+        end_is_inf = end_raw.lower() in ("", "end", "inf")
+        end_ts = "end" if end_is_inf else end_raw
+
+        start_sec = parse_timestamp_seconds(start_ts)
+        if start_sec is None:
+            print(f"Invalid start time '{start_ts}'. Use SS, MM:SS, or HH:MM:SS.")
+            continue
+
+        if duration > 0 and start_sec >= duration:
+            print(f"Start time exceeds video duration ({format_duration(duration)}).")
+            continue
+
+        end_sec: float | None = None
+        if not end_is_inf:
+            end_sec = parse_timestamp_seconds(end_ts)
+            if end_sec is None:
+                print(f"Invalid end time '{end_ts}'. Use SS, MM:SS, or HH:MM:SS.")
+                continue
+            if end_sec <= start_sec:
+                print("End time must be greater than start time.")
+                continue
+        break
+
+    safe_start = start_ts.replace(":", "-")
+    safe_end = "end" if end_is_inf else end_ts.replace(":", "-")
+    output_path = input_path.with_name(f"{input_path.stem}-trimmed [{safe_start}_{safe_end}]{input_path.suffix}")
+    if not confirm_overwrite(output_path):
+        return
+
+    cmd = ["ffmpeg", "-y", "-hide_banner"]
+    if start_sec > 0:
+        cmd += ["-ss", f"{start_sec:.3f}"]
+    cmd += ["-i", str(input_path)]
+    if end_sec is not None:
+        cmd += ["-t", f"{end_sec - start_sec:.3f}"]
+
+    ext_lower = input_path.suffix.lower()
+    if ext_lower == ".mkv":
+        cmd += ["-map", "0", "-c", "copy"]
+    else:
+        cmd += ["-map", "0:v:0", "-map", "0:a?", "-c", "copy"]
+        if ext_lower in (".mp4", ".m4v", ".mov"):
+            cmd += ["-movflags", "+faststart"]
+
+    cmd += ["-avoid_negative_ts", "make_zero", str(output_path)]
+    print("\nTrimming losslessly (-c copy, instant, snaps to nearest keyframe)...")
+    run_ffmpeg_and_report(cmd, input_path, output_path)
+
+
 def main() -> None:
-    print("\n--- Video Converter (FFmpeg) ---")
+    print("\n--- Video Tools (FFmpeg) ---")
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
         print("Error: 'ffmpeg' and 'ffprobe' must be installed and available in PATH.")
         print("Check the README for your OS to see installation instructions.")
@@ -539,6 +624,7 @@ def main() -> None:
     else:
         print(" 2. Export subtitles [none in file]")
     print(" 3. Optimal movie compression")
+    print(" 4. Trim / cut video (lossless)")
     print(" 0. Back")
 
     action = input("\nSelect action: ").strip()
@@ -548,6 +634,8 @@ def main() -> None:
         action_export_subtitles(input_path, sub_streams)
     elif action == "3":
         action_optimal_movie(input_path, v0, audio_streams, profile, plat)
+    elif action == "4":
+        action_trim_video(input_path, duration)
     elif action in ("", "0"):
         return
     else:

@@ -242,7 +242,7 @@ def main() -> None:
             print(" 3. Go up one level (cd ..)")
             print(dash)
             print(" 4. Download Video (yt-dlp)")
-            print(" 5. Convert Video (ffmpeg)")
+            print(" 5. Video Tools (ffmpeg)")
             print(" 6. Export Code (code_export.md)")
             print(" 7. Git Helper (GitHub / Git)")
             print(dash)
