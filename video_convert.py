@@ -100,9 +100,16 @@ def probe_video(path: Path) -> dict | None:
         "-show_streams",
         str(path),
     ]
-    res = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    if res.returncode != 0:
-        print(f"ffprobe failed: {res.stderr.strip()}")
+    res = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    if res.returncode != 0 or not res.stdout:
+        print(f"ffprobe failed: {(res.stderr or '').strip()}")
         return None
     try:
         return json.loads(res.stdout)
@@ -544,8 +551,15 @@ def find_keyframes_in_window(
         "-of", "json",
         str(path),
     ]
-    res = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    if res.returncode != 0:
+    res = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    if res.returncode != 0 or not res.stdout:
         return []
     try:
         data = json.loads(res.stdout)

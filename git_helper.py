@@ -22,7 +22,14 @@ def run_git(args: list[str], capture: bool = False) -> subprocess.CompletedProce
     if not capture:
         print(f"\n> {' '.join(cmd)}")
         return subprocess.run(cmd, check=False)
-    return subprocess.run(cmd, capture_output=True, text=True, check=False)
+    return subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
 
 
 def is_git_repo() -> bool:

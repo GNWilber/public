@@ -108,8 +108,15 @@ def fetch_video_info(url: str) -> dict | None:
         url,
     ]
     print("Fetching available formats...")
-    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    if result.returncode != 0:
+    result = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    if result.returncode != 0 or not result.stdout:
         err = (result.stderr or result.stdout or "").strip()
         if err:
             print(f"yt-dlp error:\n{err}")

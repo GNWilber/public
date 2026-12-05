@@ -15,6 +15,13 @@ from pathlib import Path
 # Avoid creating __pycache__/*.pyc files inside the synced Git repo
 sys.dont_write_bytecode = True
 
+# Prevent UnicodeEncodeError on Windows terminals with Korean/Polish/emoji filenames
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 REPO_ROOT = Path(__file__).resolve().parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
