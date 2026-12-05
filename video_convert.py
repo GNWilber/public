@@ -8,10 +8,11 @@ Loads the platform-specific encoder profile from:
 
 Features:
   1. Compress to target file size in MB (keeps audio untouched when possible)
-  2. Export embedded subtitles (only when supported by the selected file)
-  3. Optimal movie compression (shrinks huge 30-40 GB remuxes/scans while staying
+  2. Compress to optimal size (shrinks huge 30-40 GB remuxes/scans while staying
      visually transparent on TVs and projectors)
-  4. Trim / cut video by timestamps (lossless stream copy, no re-encoding)
+  3. Trim / cut video by timestamps (lossless stream copy with inclusive keyframe bounds)
+  4. Export embedded subtitles (only when supported by the selected file)
+  5. Convert / remux video to MP4
 """
 
 from __future__ import annotations
@@ -34,7 +35,8 @@ VIDEO_EXTENSIONS = {
     ".m4v", ".ts", ".m2ts", ".mpg", ".mpeg", ".3gp",
 }
 
-# Audio codecs safe to stream-copy into MP4 containers with modern FFmpeg
+# Codecs safe to stream-copy into MP4 containers with modern FFmpeg
+MP4_SAFE_VIDEO = {"h264", "hevc", "vp9", "av1", "mpeg4", "mpeg2video", "mjpeg"}
 MP4_SAFE_AUDIO = {"aac", "mp3", "ac3", "eac3", "opus", "alac", "flac", "mp2", "dts"}
 
 TEXT_SUB_CODECS = {"subrip", "srt", "mov_text", "webvtt", "text"}
@@ -146,9 +148,26 @@ def parse_stream_bps(stream: dict) -> int | None:
     return None
 
 
-def get_output_path(input_path: Path) -> Path:
-    """Output is '<stem>-compressed.mkv' if source is MKV, otherwise '<stem>-compressed.mp4'."""
-    out_ext = ".mkv" if input_path.suffix.lower() == ".mkv" else ".mp4"
+def prompt_output_ext(input_path: Path, for_compress: bool) -> str:
+    """
+    If input is already .mp4, return '.mp4'.
+    Otherwise ask whether the user wants MP4 output.
+    """
+    ext = input_path.suffix.lower()
+    if ext == ".mp4":
+        return ".mp4"
+    if for_compress:
+        if ext == ".mkv":
+            ans = input("Convert output to MP4 instead of .mkv? (y/N): ").strip().lower()
+            return ".mp4" if ans == "y" else ".mkv"
+        ans = input("Save output as MP4? (Y/n - n uses .mkv): ").strip().lower()
+        return ".mkv" if ans == "n" else ".mp4"
+    ans = input(f"Convert output to MP4 instead of {ext}? (y/N): ").strip().lower()
+    return ".mp4" if ans == "y" else input_path.suffix
+
+
+def get_output_path(input_path: Path, out_ext: str) -> Path:
+    """Output is '<stem>-compressed<out_ext>'."""
     return input_path.with_name(f"{input_path.stem}-compressed{out_ext}")
 
 
@@ -195,11 +214,11 @@ def run_ffmpeg_and_report(cmd: list[str], input_path: Path, output_path: Path) -
         saved_pct = (1.0 - (new_size / orig_size)) * 100.0 if orig_size > 0 else 0.0
         eq = term_rule("=")
         print(f"\n{eq}")
-        print(" Conversion Complete!")
-        print(f" Original:   {format_size(orig_size)}")
-        print(f" Compressed: {format_size(new_size)}")
+        print(" Done!")
+        print(f" Original: {format_size(orig_size)}")
+        print(f" Output:   {format_size(new_size)}")
         if saved_pct >= 0:
-            print(f" Saved:      {saved_pct:.1f}%")
+            print(f" Saved:    {saved_pct:.1f}%")
         else:
             print(f" Note: Output is {abs(saved_pct):.1f}% larger.")
         print(eq)
@@ -305,7 +324,8 @@ def action_target_size(
         print("Error: Target size is too small for this video's duration.")
         return
 
-    output_path = get_output_path(input_path)
+    out_ext = prompt_output_ext(input_path, for_compress=True)
+    output_path = get_output_path(input_path, out_ext)
     if not confirm_overwrite(output_path):
         return
 
@@ -433,7 +453,8 @@ def action_optimal_movie(
     is_10bit = "10le" in pix_fmt or "p010" in pix_fmt
     is_hdr = color_transfer in ("smpte2084", "arib-std-b67")
 
-    output_path = get_output_path(input_path)
+    out_ext = prompt_output_ext(input_path, for_compress=True)
+    output_path = get_output_path(input_path, out_ext)
     if not confirm_overwrite(output_path):
         return
 
@@ -495,11 +516,124 @@ def parse_timestamp_seconds(ts: str) -> float | None:
         return None
 
 
-def action_trim_video(input_path: Path, duration: float) -> None:
-    """Option 4: Losslessly trim/cut a video by start-end timestamps (-c copy)."""
+def format_ts_precise(seconds: float) -> str:
+    """Format seconds as MM:SS.s or HH:MM:SS.s for clear keyframe display."""
+    total_int = int(seconds)
+    frac = seconds - total_int
+    hours, rem = divmod(total_int, 3600)
+    minutes, secs = divmod(rem, 60)
+    sec_val = secs + frac
+    if hours > 0:
+        return f"{hours}:{minutes:02d}:{sec_val:04.1f}"
+    return f"{minutes}:{sec_val:04.1f}"
+
+
+def find_keyframes_in_window(
+    path: Path,
+    win_start: float,
+    win_len: float,
+    base_start: float,
+) -> list[float]:
+    """Read video keyframe timestamps in a local window via fast ffprobe packet inspection."""
+    cmd = [
+        "ffprobe",
+        "-v", "error",
+        "-select_streams", "v:0",
+        "-read_intervals", f"{max(0.0, win_start):.3f}%+{win_len:.3f}",
+        "-show_entries", "packet=pts_time,dts_time,flags",
+        "-of", "json",
+        str(path),
+    ]
+    res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if res.returncode != 0:
+        return []
+    try:
+        data = json.loads(res.stdout)
+    except json.JSONDecodeError:
+        return []
+
+    keyframes: list[float] = []
+    for pkt in data.get("packets") or []:
+        if "K" not in (pkt.get("flags") or ""):
+            continue
+        raw_t = pkt.get("pts_time") or pkt.get("dts_time")
+        if raw_t is None:
+            continue
+        try:
+            rel_t = float(raw_t) - base_start
+        except ValueError:
+            continue
+        if rel_t >= -0.05:
+            keyframes.append(max(0.0, rel_t))
+
+    return sorted(set(keyframes))
+
+
+def resolve_inclusive_keyframes(
+    path: Path,
+    start_sec: float,
+    end_sec: float | None,
+    duration: float,
+    base_start: float,
+) -> tuple[float, float | None]:
+    """
+    Snap cut boundaries inclusively to keyframes without ever going outside [0, duration]:
+      - Start snaps BACKWARD to the latest keyframe <= start_sec (so start_sec is inside clip)
+      - End snaps FORWARD to the earliest keyframe >= end_sec (so end_sec is inside clip),
+        or None if no keyframe remains before the end of the file.
+    """
+    # 1. Start keyframe (<= start_sec, >= 0)
+    if start_sec <= 0.0:
+        actual_start = 0.0
+    else:
+        actual_start = 0.0
+        for lookback in (30.0, 120.0):
+            win_start = max(0.0, start_sec - lookback)
+            win_len = (start_sec - win_start) + 2.0
+            kfs = find_keyframes_in_window(path, win_start, win_len, base_start)
+            before = [kf for kf in kfs if kf <= start_sec + 0.05]
+            if before:
+                actual_start = max(0.0, max(before))
+                break
+            if win_start == 0.0:
+                actual_start = 0.0
+                break
+
+    # 2. End keyframe (>= end_sec, <= duration)
+    if end_sec is None:
+        actual_end: float | None = None
+    else:
+        actual_end = None
+        for lookahead in (30.0, 120.0):
+            win_start = max(0.0, end_sec - 2.0)
+            win_len = lookahead + 2.0
+            kfs = find_keyframes_in_window(path, win_start, win_len, base_start)
+            after = [kf for kf in kfs if kf >= end_sec - 0.05]
+            if after:
+                candidate = min(after)
+                if duration > 0 and candidate >= duration - 0.05:
+                    actual_end = None
+                else:
+                    actual_end = candidate
+                break
+            if duration > 0 and win_start + win_len >= duration:
+                actual_end = None
+                break
+
+    return (actual_start, actual_end)
+
+
+def action_trim_video(
+    input_path: Path,
+    meta: dict,
+    video_stream: dict,
+    audio_streams: list[dict],
+    duration: float,
+) -> None:
+    """Option 3: Losslessly trim/cut a video with inclusive keyframe boundaries (-c copy)."""
     if duration > 0:
         print(f"\nVideo duration: {format_duration(duration)}")
-    print("Trim range (lossless, no re-encoding):")
+    print("Trim range (lossless, inclusive keyframes):")
     print(" Ex: 0:30-2:15 | 0:30- | -2:00")
 
     while True:
@@ -534,31 +668,122 @@ def action_trim_video(input_path: Path, duration: float) -> None:
             if end_sec <= start_sec:
                 print("End time must be greater than start time.")
                 continue
+            if duration > 0 and end_sec > duration:
+                end_sec = duration
+                end_is_inf = True
+                end_ts = "end"
         break
+
+    out_ext = prompt_output_ext(input_path, for_compress=False)
+    out_ext_lower = out_ext.lower()
+    src_codec = (video_stream.get("codec_name") or "").lower()
+
+    if out_ext_lower == ".mp4" and input_path.suffix.lower() != ".mp4" and src_codec not in MP4_SAFE_VIDEO:
+        print(f"\nNotice: Video codec '{src_codec}' cannot be losslessly stream-copied into MP4.")
+        print(f"Keeping original container ({input_path.suffix}) for lossless trim.")
+        out_ext = input_path.suffix
+        out_ext_lower = out_ext.lower()
 
     safe_start = start_ts.replace(":", "-")
     safe_end = "end" if end_is_inf else end_ts.replace(":", "-")
-    output_path = input_path.with_name(f"{input_path.stem}-trimmed [{safe_start}_{safe_end}]{input_path.suffix}")
+    output_path = input_path.with_name(f"{input_path.stem}-trimmed [{safe_start}_{safe_end}]{out_ext}")
     if not confirm_overwrite(output_path):
         return
 
-    cmd = ["ffmpeg", "-y", "-hide_banner"]
-    if start_sec > 0:
-        cmd += ["-ss", f"{start_sec:.3f}"]
-    cmd += ["-i", str(input_path)]
-    if end_sec is not None:
-        cmd += ["-t", f"{end_sec - start_sec:.3f}"]
+    base_start = max(0.0, float((meta.get("format") or {}).get("start_time") or 0.0))
+    print("\nFinding inclusive keyframes...")
+    actual_start, actual_end = resolve_inclusive_keyframes(
+        input_path, start_sec, end_sec, duration, base_start
+    )
 
-    ext_lower = input_path.suffix.lower()
-    if ext_lower == ".mkv":
+    req_end_str = "end" if end_sec is None else format_ts_precise(end_sec)
+    act_end_str = "end" if actual_end is None else format_ts_precise(actual_end)
+    print(f" Requested: {format_ts_precise(start_sec)} -> {req_end_str}")
+    print(f" Keyframes: {format_ts_precise(actual_start)} -> {act_end_str}")
+
+    cmd = ["ffmpeg", "-y", "-hide_banner"]
+    if actual_start > 0.0:
+        cmd += ["-ss", f"{actual_start:.6f}"]
+    cmd += ["-i", str(input_path)]
+    if actual_end is not None:
+        clip_len = max(0.1, actual_end - actual_start)
+        cmd += ["-t", f"{clip_len:.6f}"]
+
+    if out_ext_lower == ".mkv":
         cmd += ["-map", "0", "-c", "copy"]
+    elif out_ext_lower == ".mp4":
+        audio_args = build_audio_args(audio_streams, ".mp4")
+        cmd += ["-map", "0:v:0", "-map", "0:a?", "-c:v", "copy", *audio_args, "-movflags", "+faststart"]
     else:
         cmd += ["-map", "0:v:0", "-map", "0:a?", "-c", "copy"]
-        if ext_lower in (".mp4", ".m4v", ".mov"):
+        if out_ext_lower in (".m4v", ".mov"):
             cmd += ["-movflags", "+faststart"]
 
     cmd += ["-avoid_negative_ts", "make_zero", str(output_path)]
-    print("\nTrimming losslessly (-c copy, instant, snaps to nearest keyframe)...")
+    run_ffmpeg_and_report(cmd, input_path, output_path)
+
+
+def action_convert_to_mp4(
+    input_path: Path,
+    video_stream: dict,
+    audio_streams: list[dict],
+    sub_streams: list[dict],
+    profile,
+) -> None:
+    """Option 5: Convert / remux a non-MP4 video into MP4 (lossless remux when supported)."""
+    if input_path.suffix.lower() == ".mp4":
+        print("\nThis file is already an MP4.")
+        return
+
+    output_path = input_path.with_suffix(".mp4")
+    if not confirm_overwrite(output_path):
+        return
+
+    src_codec = (video_stream.get("codec_name") or "").lower()
+    if sub_streams:
+        print(f"\nNote: {len(sub_streams)} subtitle track(s) will not be copied into MP4 (use option 4 to export them).")
+
+    prefix_args: list[str] = []
+    if src_codec in MP4_SAFE_VIDEO:
+        print(f"\nVideo codec '{src_codec}' is MP4-compatible -> lossless remux (-c:v copy).")
+        video_args = ["-c:v", "copy"]
+    else:
+        print(f"\nVideo codec '{src_codec}' requires re-encoding for MP4.")
+        width = int(video_stream.get("width") or 1920)
+        height = int(video_stream.get("height") or 1080)
+        fps = parse_fps(video_stream)
+        pix_fmt = (video_stream.get("pix_fmt") or "").lower()
+        color_transfer = (video_stream.get("color_transfer") or "").lower()
+        is_10bit = "10le" in pix_fmt or "p010" in pix_fmt
+        is_hdr = color_transfer in ("smpte2084", "arib-std-b67")
+
+        encoder = profile.detect_encoder(is_10bit=is_10bit or is_hdr)
+        quality_mode, _ = prompt_encoding_mode(encoder)
+        if not quality_mode:
+            return
+        prefix_args, video_args = profile.build_optimal_movie_args(
+            encoder=encoder,
+            width=width,
+            height=height,
+            fps=fps,
+            is_10bit=is_10bit,
+            is_hdr=is_hdr,
+            out_ext=".mp4",
+            quality_mode=quality_mode,
+            src_codec=src_codec,
+        )
+
+    audio_args = build_audio_args(audio_streams, ".mp4")
+    cmd = [
+        "ffmpeg", "-y", "-hide_banner",
+        *prefix_args,
+        "-i", str(input_path),
+        "-map", "0:v:0", "-map", "0:a?", "-map_chapters", "0",
+        *video_args,
+        *audio_args,
+        "-movflags", "+faststart",
+        str(output_path),
+    ]
     run_ffmpeg_and_report(cmd, input_path, output_path)
 
 
@@ -619,23 +844,29 @@ def main() -> None:
     print(f" Tracks: {len(audio_streams)} audio, {len(sub_streams)} subs")
     print(dash)
     print(" 1. Compress to target size (MB)")
+    print(" 2. Compress to optimal size")
+    print(" 3. Trim / cut video (lossless)")
     if sub_streams:
-        print(f" 2. Export subtitles ({len(sub_streams)} track(s))")
+        print(f" 4. Export subtitles ({len(sub_streams)} track(s))")
     else:
-        print(" 2. Export subtitles [none in file]")
-    print(" 3. Optimal movie compression")
-    print(" 4. Trim / cut video (lossless)")
+        print(" 4. Export subtitles [none in file]")
+    if input_path.suffix.lower() == ".mp4":
+        print(" 5. Convert to MP4 [already MP4]")
+    else:
+        print(" 5. Convert to MP4 (remux)")
     print(" 0. Back")
 
     action = input("\nSelect action: ").strip()
     if action == "1":
         action_target_size(input_path, meta, v0, audio_streams, profile)
     elif action == "2":
-        action_export_subtitles(input_path, sub_streams)
-    elif action == "3":
         action_optimal_movie(input_path, v0, audio_streams, profile, plat)
+    elif action == "3":
+        action_trim_video(input_path, meta, v0, audio_streams, duration)
     elif action == "4":
-        action_trim_video(input_path, duration)
+        action_export_subtitles(input_path, sub_streams)
+    elif action == "5":
+        action_convert_to_mp4(input_path, v0, audio_streams, sub_streams, profile)
     elif action in ("", "0"):
         return
     else:
