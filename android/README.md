@@ -11,6 +11,8 @@ On Android, internal storage `Documents` lives at `/storage/emulated/0/Documents
 
 During installation, `android/install.sh` also creates a convenience symlink `~/Documents -> ~/storage/shared/Documents` so `~/Documents/Git/public` works as well.
 
+When launching `gntools` on Android (Termux), it automatically starts in Android's shared `Download` folder (`~/storage/shared/Download`, i.e. `/storage/emulated/0/Download`) instead of Termux's internal home directory.
+
 ## Contents
 
 - `install.sh` — Sets up Termux storage permissions, creates the `~/Documents` symlink, offers to install missing Termux packages (`python`, `git`, `ffmpeg`, `yt-dlp`), and registers the `gntools` shell function (with persistent directory changes) in `~/.bashrc` (and `~/.zshrc` if present).

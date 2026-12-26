@@ -79,19 +79,32 @@ def get_documents_dir(plat: str) -> Path:
     return home / "Documents"
 
 
+def get_downloads_dir(plat: str) -> Path:
+    """Resolve the Downloads directory consistently across Windows, Linux, and Termux."""
+    home = Path.home()
+    if plat == "android":
+        shared = get_android_shared_dir()
+        for candidate in (
+            shared / "Download",
+            Path("/storage/emulated/0/Download"),
+            Path("/sdcard/Download"),
+            shared / "Downloads",
+            home / "storage" / "downloads",
+        ):
+            if candidate.is_dir():
+                return candidate
+        return shared / "Download"
+    return home / "Downloads"
+
+
 def get_shortcuts(plat: str) -> list[tuple[str, Path]]:
     """Return popular path shortcuts for the detected platform."""
     home = Path.home()
     docs = get_documents_dir(plat)
+    downloads = get_downloads_dir(plat)
 
     if plat == "android":
         shared = get_android_shared_dir()
-        downloads = shared / "Download"
-        if not downloads.exists():
-            for fallback in (shared / "Downloads", home / "storage" / "downloads"):
-                if fallback.exists():
-                    downloads = fallback
-                    break
         shortcuts = [
             ("Documents", docs),
             ("Downloads", downloads),
@@ -103,7 +116,7 @@ def get_shortcuts(plat: str) -> list[tuple[str, Path]]:
     else:
         shortcuts = [
             ("Documents", docs),
-            ("Downloads", home / "Downloads"),
+            ("Downloads", downloads),
             ("Git (Documents/Git)", docs / "Git"),
             ("gntools Repo (Documents/Git/public)", docs / "Git" / "public"),
             ("Desktop", home / "Desktop"),
@@ -234,6 +247,14 @@ def main() -> None:
 
     plat = detect_platform()
     plat_name = platform_label(plat)
+
+    if plat == "android":
+        default_dir = get_downloads_dir(plat)
+        if default_dir.is_dir():
+            try:
+                os.chdir(default_dir)
+            except OSError:
+                pass
 
     try:
         while True:

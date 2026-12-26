@@ -69,7 +69,7 @@ After reloading your shell, run `gntools` from any directory.
 
 ## Using `gntools`
 
-Running `gntools` opens an interactive numbered menu operating in your current directory.
+Running `gntools` opens an interactive numbered menu operating in your current directory on Windows and Linux. On Android (Termux), it automatically starts in Android's shared `Download` folder (`~/storage/shared/Download`, i.e. `/storage/emulated/0/Download`).
 When you navigate to another folder inside `gntools`, your terminal **stays in that new directory** after exiting `gntools` (implemented via a lightweight shell wrapper function and `--cwd-file`).
 
 ### Menu Options
